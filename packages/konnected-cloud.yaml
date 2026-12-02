@@ -22,6 +22,19 @@ esp32:
       CONFIG_MQTT_TASK_CORE_SELECTION_ENABLED: y
       CONFIG_MQTT_USE_CORE_0: y
 
+# idf_send_async: true publishes from ESPHome's own task instead of loopTask. Synchronous
+# publishes call esp_mqtt_client_publish() on the main loop, and when the link drops packets
+# (broker ACKs not arriving, so the TCP send buffer fills) each one waits up to the 10s
+# network timeout -- long enough to trip the 5s task watchdog and reboot the panel. See
+# esphome/esphome#23442. On an Alarm Panel Pro against AWS IoT with inbound broker packets
+# dropped for 6s after each connect: sync reset on 14 of 14 connects, async on 0 of 6
+# (longest loop gap 128ms), and every entity state still reached the broker.
+#
+# This was turned off in 2024 because the old async path used esp-mqtt's outbox
+# (esp_mqtt_client_enqueue), which drained about one message per second and lost messages.
+# ESPHome replaced it in 2025.7 (esphome#8325) with a 30-slot queue drained by a dedicated
+# task. A message is now dropped only if that queue overflows or the link is down when it
+# is sent -- and every reconnect republishes the full state of every entity anyway.
 mqtt:
   id: konnected_cloud
   broker: $mqtt_addr
@@ -30,7 +43,7 @@ mqtt:
   client_id: $mac
   topic_prefix: esphome/$mac
   discovery_prefix: esphome/${mac}/discovery
-  idf_send_async: false
+  idf_send_async: true
   certificate_authority: $certificate_authority
   client_certificate: $client_certificate
   client_certificate_key: $client_certificate_key
