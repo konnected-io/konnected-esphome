@@ -1,0 +1,230 @@
+####
+##
+## Konnected GDO White (GDOv2-S) -- hardware self-test firmware
+##
+## filename: garage-door-GDOv2-S-selftest.yaml
+##
+## NOT customer firmware. cli-flash-tool flashes this onto a unit (new or
+## returned), reads the result over USB, then erases it and flashes the stock
+## release. Published with each release as
+## konnected-esphome-selftest-GDOv2-S-<version>.bin, and kept out of the ESP Web
+## Tools manifests. Same workflow and report as the GDO blaQ's
+## garage-door-GDOv2-Q-selftest.yaml; the tests differ because the hardware does.
+##
+## FIXTURE (no garage door opener needed):
+##   - power into the unit as installed (STR switches that supply)
+##   - USB-C to the host running cli-flash-tool. Newer units enumerate as the
+##     S3's native USB (/dev/cu.usbmodem*), batch 2311 and older through a
+##     USB-serial bridge (/dev/cu.usbserial*); the report goes out on both.
+##   - RANGE BOX: a box the unit sits under, with the VL53L0X reading ~140mm to
+##     its top (range_expected_mm below; the bench box measured 137-142mm on
+##     two good units, 2026-12-07)
+##   - TERMINAL BLOCK, pressed onto the terminals by hand:
+##
+##         DOOR (one side)   ----------------- IN
+##         DOOR (other side) ----------------- GND (the INPUT's ground)
+##         STR-  ----------------------------- IN
+##         STR+  (not connected)
+##
+##     The relay closing, or the low-side STR output switching on, each pull IN
+##     to ground. No divider or diode is needed: STR+ is always 12V, but with
+##     the output off nothing on the board pulls STR- up (0V across 10k to GND,
+##     measured 2026-12-07), so IN only ever sees ground or its own pull-up.
+##
+## WORKFLOW: once booted, the unit plays a rising "ready" tone and waits (up to
+## 45s, re-prompting every 10s) for the range box: a steady reading at the
+## expected height. "Got it" tone, then "ready" again for the terminal block:
+## the relay switches on and the unit waits (45s) for the block to pull IN
+## closed, then runs the rest of the checks. If one fails (e.g. the block
+## slipped) it plays a two-note "re-apply" tone and starts the block checks
+## over, up to 3 attempts. Only the last attempt's results are reported.
+##
+## WHAT IT TESTS:
+##   range_sensor   VL53L0X over I2C reads the box: a full window of readings,
+##                  median 140 +/- 5mm, spread <= 5mm
+##   relay_close    relay on  -> IN reads closed (also waits for the block)
+##   relay_open     relay off -> IN reads open
+##   str_on         STR on    -> IN reads closed
+##   str_off        STR off   -> IN reads open
+##   wifi_scan      radio + antenna: strongest AP above a lenient floor
+## The outputs are only ever on one at a time. IN keeps its pull-up, so a
+## slipped block reads open: each "closed" check proves contact, and each
+## "open" check follows one. After the first, each check waits up to 1.5s for
+## IN to hold steady, so a momentary slip doesn't fail it. If the relay never
+## closes IN but STR does, the block was on: relay_close fails, not contact.
+## Then it plays a success (or error) tone and loops a light/sound pattern for
+## the operator to confirm by eye and ear: status LED, warning LEDs, a beep.
+##
+## REPORT: `KTEST ...` lines on the USB serial log, re-printed every 3s:
+##   KTEST BEGIN format=2 fw=1.0.0 mac=dc5475d3b3d8 model=GDOv2-S
+##   KTEST range_sensor PASS median=140 min=137 max=141 n=8/8 want=140+/-5 spread<=5
+##   KTEST relay_close PASS closed after 2310ms
+##   ...
+##   KTEST END PASS
+## plus `KTEST STATUS <text>` progress lines while it runs.
+##
+## Copyright© 2026 Konnected Inc.
+##
+####
+
+substitutions:
+  # Not the blaQ's "konnected-selftest": a separate name gets a separate
+  # .esphome/build/ directory, so a local build of each can sit side by side.
+  name: konnected-selftest-v2s
+  friendly_name: GDO White Self-Test
+  project_name: konnected.garage-door-gdov2-s-selftest
+  project_version: "1.0.0"
+
+  # INTERNAL MAPPINGS -- must match garage-door-GDOv2-S.yaml
+  door_control_pin: GPIO1
+  wired_sensor_pin: GPIO5
+  output_switch_pin: GPIO2
+  warning_beep_pin: GPIO4
+  warning_leds_pin: GPIO3
+  status_led: GPIO18
+  sda: GPIO6
+  scl: GPIO7
+
+  rtttl_success: success:d=4,o=6,b=160:8e6,16f6,16g6,8a6,8g6,8e6,8g6,8a6
+  rtttl_failure: failure:d=8,o=4,b=100:d#,p,d#,p,d#,p,d#
+  rtttl_boop: boop:d=32,o=5,b=100:d#
+  rtttl_ready: ready:d=16,o=6,b=180:c,e,g
+  rtttl_reapply: reapply:d=16,o=6,b=180:g,p,g
+  rtttl_gotit: got_it:d=32,o=5,b=100:d#,a#,b
+
+esphome:
+  name: $name
+  friendly_name: $friendly_name
+  name_add_mac_suffix: true
+  min_version: '2026.2.0'
+  project:
+    name: $project_name
+    version: $project_version
+  platformio_options:
+    board_build.flash_mode: dio
+  on_boot:
+    - priority: -100
+      then:
+        - wait_until:
+            lambda: return id(selftest).is_done();
+        - if:
+            condition:
+              lambda: return id(selftest).passed();
+            then:
+              - rtttl.play: $rtttl_success
+            else:
+              - rtttl.play: $rtttl_failure
+        - wait_until:
+            not: rtttl.is_playing
+        - script.execute: operator_pattern
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+    version: recommended
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [ gdo_selftest ]
+
+logger:
+  level: INFO
+  logs:
+    # The radio retries the placeholder network forever; keep the report readable.
+    wifi: WARN
+    component: WARN
+
+# The radio only needs to scan, never join: the placeholder SSID doesn't exist.
+# No credentials ship in this image, and reboot_timeout: 0s stops the failed
+# joins from rebooting the unit mid-test.
+wifi:
+  networks:
+    - ssid: konnected-selftest-scan-only
+  reboot_timeout: 0s
+  power_save_mode: none
+
+i2c:
+  sda: $sda
+  scl: $scl
+  scan: false
+
+sensor:
+  # Short-range (default) mode, not the stock firmware's long_range: the box is
+  # close, and default mode reads it with less noise. A reading every 200ms;
+  # the test judges 8 at a time.
+  - platform: vl53l0x
+    id: range_sensor
+    internal: true
+    long_range: false
+    update_interval: 200ms
+
+gdo_selftest:
+  id: selftest
+  model: GDOv2-S
+  input_pin: $wired_sensor_pin
+  relay_pin: $door_control_pin
+  str_pin: $output_switch_pin
+  range_sensor: range_sensor
+  range_expected_mm: 140
+  range_tolerance_mm: 5
+  range_max_spread_mm: 5
+  min_rssi: -80
+  # GDO Whites from batch 2311 and older have a USB-serial bridge on UART0
+  # instead of the S3's native USB: print the report on both.
+  report_uart0: true
+  range_timeout: 45s
+  contact_timeout: 45s
+  max_attempts: 3
+  on_waiting_for_target:
+    - rtttl.play: $rtttl_ready
+  on_target_found:
+    - rtttl.play: $rtttl_gotit
+  on_waiting_for_contact:
+    # Let "got it" finish before prompting for the block.
+    - wait_until:
+        condition:
+          not: rtttl.is_playing
+        timeout: 2s
+    - if:
+        condition:
+          lambda: return attempt == 1;
+        then:
+          - rtttl.play: $rtttl_ready
+        else:
+          - rtttl.play: $rtttl_reapply
+
+output:
+  - platform: gpio
+    id: status_led_out
+    pin: $status_led
+  - platform: gpio
+    id: warning_leds_out
+    pin: $warning_leds_pin
+  - platform: ledc
+    id: rtttl_out
+    pin: $warning_beep_pin
+
+rtttl:
+  output: rtttl_out
+
+script:
+  # Runs until the unit is reflashed. One pass every ~3s: blue status LED, then
+  # the white warning LEDs, then a short beep -- the operator confirms all three.
+  - id: operator_pattern
+    mode: single
+    then:
+      - while:
+          condition:
+            lambda: return true;
+          then:
+            - output.turn_on: status_led_out
+            - delay: 400ms
+            - output.turn_off: status_led_out
+            - output.turn_on: warning_leds_out
+            - delay: 400ms
+            - output.turn_off: warning_leds_out
+            - rtttl.play: $rtttl_boop
+            - delay: 2s

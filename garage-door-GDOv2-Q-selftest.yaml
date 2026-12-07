@@ -32,7 +32,7 @@
 ## operator to confirm by eye and ear: status LED, warning LEDs, a short beep.
 ##
 ## REPORT: `KTEST ...` lines on the USB serial log, re-printed every 3s:
-##   KTEST BEGIN format=2 fw=1.1.0 mac=64e833692dec
+##   KTEST BEGIN format=2 fw=1.1.1 mac=64e833692dec model=GDOv2-Q
 ##   KTEST bus_idle PASS busy=0/120
 ##   ...
 ##   KTEST END PASS
@@ -46,7 +46,7 @@ substitutions:
   name: konnected-selftest
   friendly_name: GDO blaQ Self-Test
   project_name: konnected.garage-door-gdov2-q-selftest
-  project_version: "1.1.0"
+  project_version: "1.1.1"
 
   # INTERNAL MAPPINGS -- must match garage-door-GDOv2-Q.yaml
   uart_tx_pin: GPIO1
@@ -117,6 +117,7 @@ wifi:
 
 gdo_selftest:
   id: selftest
+  model: GDOv2-Q
   tx_pin: $uart_tx_pin
   rx_pin: $uart_rx_pin
   min_rssi: -80
