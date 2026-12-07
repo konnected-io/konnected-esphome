@@ -48,31 +48,45 @@ Reusable YAML modules that provide specific features:
 
 **mdns** - Modified mDNS component for Konnected service advertisement
 
-**gdo_selftest** - Hardware self-test for the GDO blaQ, used only by
-`garage-door-GDOv2-Q-selftest.yaml` (see below). Drives the bus UART directly, not via gdolib.
+**gdo_selftest** - Hardware self-test firmware for the GDO blaQ and GDO White, used only by the
+`garage-door-GDOv2-*-selftest.yaml` configs (see below). `model:` picks the test class:
+`GDOv2-Q` (default; `gdo_selftest.cpp`, drives the bus UART directly, not via gdolib) or
+`GDOv2-S` (`gdo_white_selftest.cpp`). Both share `selftest_base.cpp`: the report, harness
+attempts, WiFi scan. The White class is wrapped in `#ifdef USE_SENSOR` because every .cpp and
+.h in the component is compiled into the blaQ build too, where no sensor component exists.
 
-## GDOv2-Q Self-Test Firmware
+## Self-Test Firmware (GDOv2-Q, GDOv2-S)
 
-`garage-door-GDOv2-Q-selftest.yaml` is *not* customer firmware. cli-flash-tool
-(`konnected-io/cli-flash-tool`, mode "Self-test + flash") writes it to a unit — returned or
-new — reads the result over USB, then erases it and writes the stock release. Each release
-publishes it as `konnected-esphome-selftest-GDOv2-Q-<ver>.bin` (the slug deliberately doesn't
-start with `garage-door-GDOv2-Q`, so prefix-matching tools can't grab it); it is never in an
-ESP Web Tools manifest.
+`garage-door-GDOv2-Q-selftest.yaml` (blaQ) and `garage-door-GDOv2-S-selftest.yaml` (White) are
+*not* customer firmware. cli-flash-tool (`konnected-io/cli-flash-tool`, mode "Self-test +
+flash") writes one to a unit (returned or new), reads the result over USB, then erases it and
+writes the stock release. Each release publishes them as
+`konnected-esphome-selftest-GDOv2-{Q,S}-<ver>.bin` (the slugs deliberately don't start with
+`garage-door-GDOv2-`, so prefix-matching tools can't grab them). Neither is ever in an ESP Web
+Tools manifest.
 
-- **No opener needed.** The Security+ wire is one shared line and the blaQ hears its own TX, so
-  a harness — 12V barrel jack plus a 2.2kΩ pull-up from that 12V to the data terminal, ground
-  to ground — lets it loop bytes back: `bus_idle`, `echo_1200_8e1` (Sec+1.0),
-  `echo_9600_8n1` (Sec+2.0). Plus a WiFi scan. Without the pull-up the line reads 0V, which
-  looks the same as a bus held low.
-- **Hand-held harness.** After boot it plays a "ready" tone and waits (45s, re-prompting every
-  10s) for 300ms of steady pull-up before the bus tests; a failed attempt plays a "re-apply"
-  tone and retries, up to 3 attempts. Only the last attempt's results are reported.
+- **blaQ: no opener needed.** The Security+ wire is one shared line and the blaQ hears its own
+  TX, so a harness (12V barrel jack plus a 2.2kΩ pull-up from that 12V to the data terminal,
+  ground to ground) lets it loop bytes back: `bus_idle`, `echo_1200_8e1` (Sec+1.0),
+  `echo_9600_8n1` (Sec+2.0). Without the pull-up the line reads 0V, which looks the same as a
+  bus held low.
+- **White: range box + terminal block.** The VL53L0X must read a box of known height (140mm)
+  steadily: `range_sensor`. A press-on block wires DOOR across IN/GND and STR- straight to IN
+  (STR is low-side: STR+ is always 12V, STR- sinks when on and floats when off). Either output pulls IN
+  closed, so `relay_close` / `relay_open` / `str_on` / `str_off` switch one output at a
+  time (never both) and watch IN; `relay_close` also waits for the block to land. IN keeps its pull-up, so a slipped block reads *open*. Only the
+  "closed" checks prove contact, and the "open" checks sit between them.
+- **Hand-held harness.** After boot each unit plays a "ready" tone and waits (45s, re-prompting
+  every 10s) for the harness. The White waits for the box first, plays "got it", then "ready"
+  again for the block. Contact is a steady level for 300ms: the blaQ's pull-up, or the White's
+  IN pulled closed by the relay. A failed attempt plays a "re-apply" tone and
+  retries, up to 3 attempts. Only the last attempt's results are reported.
 - **Report contract.** `KTEST <name> <PASS|FAIL|INFO> <detail>` lines between
-  `KTEST BEGIN format=N ...` / `KTEST END <verdict>`, re-printed every 3s, with
-  `KTEST STATUS <text>` progress lines. `REPORT_FORMAT` in `gdo_selftest.cpp` must match
-  `SelfTestReport::FORMAT` in cli-flash-tool — change both together, and bump it when the
-  shape or meaning of a line changes.
+  `KTEST BEGIN format=N fw=... mac=... model=GDOv2-?` / `KTEST END <verdict>`, re-printed every
+  3s, with `KTEST STATUS <text>` progress lines. Prompts contain "waiting for harness" or
+  "re-apply", and cli-flash-tool keys its "APPLY HARNESS" banner off those words.
+  `REPORT_FORMAT` in `selftest_base.cpp` must match `SelfTestReport::FORMAT` in cli-flash-tool.
+  Change both together, and bump it when the shape or meaning of a line changes.
 - The LEDs and buzzer can't check themselves: after the tests it loops blue LED → white
   warning LEDs → beep for the operator to confirm.
 

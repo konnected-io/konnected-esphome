@@ -2,27 +2,18 @@
 
 #include <algorithm>
 #include <cinttypes>
-#include <cstdarg>
 #include <cstdio>
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
-#include "esp_chip_info.h"
-#include "esp_flash.h"
-#include "esp_system.h"
 
-#include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/hal.h"
-#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
 namespace esphome {
 namespace gdo_selftest {
 
 static const char *const TAG = "ktest";
-
-// Bumped whenever the report format changes, so the host can refuse a mismatch.
-static const int REPORT_FORMAT = 2;
 
 static const uart_port_t UART_PORT = UART_NUM_1;
 
@@ -31,7 +22,6 @@ static const uint32_t START_DELAY_MS = 1500;
 static const uint32_t IDLE_SETTLE_MS = 50;
 static const uint32_t IDLE_SAMPLE_MS = 200;
 static const uint32_t ECHO_SETTLE_MS = 20;
-static const uint32_t WIFI_TIMEOUT_MS = 20000;
 // The line must read "pulled up" continuously this long to count as contact,
 // so the bus tests don't start while a hand-held harness is still landing.
 static const uint32_t CONTACT_STABLE_MS = 300;
@@ -67,8 +57,6 @@ static uint32_t echo_timeout_ms(const EchoConfig &cfg) {
   uint32_t bits = ECHO_LEN * (cfg.even_parity ? 12 : 10);
   return (bits * 1000) / cfg.baud * 2 + 200;
 }
-
-static const char *verdict_str(bool pass) { return pass ? "PASS" : "FAIL"; }
 
 void GDOSelfTest::setup() {
   this->state_ = State::WAIT_START;
@@ -150,8 +138,7 @@ void GDOSelfTest::loop() {
 
       if (this->contact_since_ != 0 && now - this->contact_since_ >= CONTACT_STABLE_MS) {
         this->status_("harness contact: running bus tests (attempt %u/%u)", this->attempt_, this->max_attempts_);
-        this->in_attempt_ = true;
-        this->attempt_results_.clear();
+        this->begin_attempt_();
         this->idle_samples_ = 0;
         this->idle_busy_ = 0;
         this->state_ = State::IDLE_CHECK;
@@ -242,25 +229,16 @@ void GDOSelfTest::loop() {
       return;
     }
 
-    case State::WIFI_WAIT: {
-      auto *wifi = wifi::global_wifi_component;
-      bool have_results = wifi != nullptr && !wifi->get_scan_result().empty();
-      if (!have_results && now - this->test_started_ < WIFI_TIMEOUT_MS)
+    case State::WIFI_WAIT:
+      if (!this->wifi_ready_(now))
         return;
-      this->finish_wifi_();
-      this->add_chip_info_();
+      this->finish_(now);
       this->state_ = State::DONE;
       this->state_started_ = now;
-      this->last_report_ = 0;
-      ESP_LOGI(TAG, "Self-test complete: %s", verdict_str(this->passed()));
       return;
-    }
 
     case State::DONE:
-      if (this->last_report_ == 0 || now - this->last_report_ >= this->report_interval_) {
-        this->last_report_ = now;
-        this->report_();
-      }
+      this->loop_report_(now);
       return;
   }
 }
@@ -277,38 +255,19 @@ void GDOSelfTest::enter_wait_contact_(uint32_t now) {
 // Ends a bus attempt: retries on failure while attempts remain (a slipping
 // harness), otherwise commits the attempt's results and moves on.
 void GDOSelfTest::finish_attempt_(uint32_t now, bool timed_out) {
-  this->in_attempt_ = false;
-  const Result *failed = nullptr;
-  for (const auto &r : this->attempt_results_) {
-    if (r.verdict == Verdict::FAIL) {
-      failed = &r;
-      break;
-    }
-  }
-
+  const Result *failed = this->attempt_failure_();
   if (failed != nullptr && !timed_out && this->attempt_ < this->max_attempts_) {
     this->status_("attempt %u/%u failed (%s): re-apply harness", this->attempt_, this->max_attempts_,
                   failed->name.c_str());
+    this->in_attempt_ = false;
     this->attempt_++;
     this->enter_wait_contact_(now);
     return;
   }
 
-  this->results_.insert(this->results_.end(), this->attempt_results_.begin(), this->attempt_results_.end());
-  char detail[32];
-  snprintf(detail, sizeof(detail), "%u/%u", this->attempt_, this->max_attempts_);
-  this->add_("bus_attempts", Verdict::INFO, detail);
+  this->commit_attempt_("bus_attempts");
   this->state_ = State::WIFI_WAIT;
   this->state_started_ = now;
-}
-
-void GDOSelfTest::status_(const char *fmt, ...) {
-  char buf[128];
-  va_list args;
-  va_start(args, fmt);
-  vsnprintf(buf, sizeof(buf), fmt, args);
-  va_end(args);
-  ESP_LOGI(TAG, "KTEST STATUS %s", buf);
 }
 
 void GDOSelfTest::finish_idle_check_() {
@@ -360,89 +319,6 @@ void GDOSelfTest::finish_echo_() {
   }
   snprintf(detail, sizeof(detail), "rx=%d/%u", got, (unsigned) ECHO_LEN);
   this->add_(cfg.name, Verdict::PASS, detail);
-}
-
-void GDOSelfTest::finish_wifi_() {
-  auto *wifi = wifi::global_wifi_component;
-  if (wifi == nullptr) {
-    this->add_("wifi_scan", Verdict::FAIL, "wifi component missing");
-    return;
-  }
-
-  struct Ap {
-    std::string ssid;
-    int rssi;
-  };
-  std::vector<Ap> aps;
-  for (const auto &res : wifi->get_scan_result()) {
-    StringRef ref = res.get_ssid();
-    std::string ssid(ref.c_str(), ref.size());
-    // Keep the report line parseable: no quotes or control characters.
-    for (auto &c : ssid) {
-      if (c == '"' || c < 0x20 || c > 0x7E)
-        c = '?';
-    }
-    aps.push_back({ssid, res.get_rssi()});
-  }
-
-  if (aps.empty()) {
-    this->add_("wifi_scan", Verdict::FAIL, "no access points found (antenna / RF fault)");
-    return;
-  }
-
-  std::sort(aps.begin(), aps.end(), [](const Ap &a, const Ap &b) { return a.rssi > b.rssi; });
-  char detail[64];
-  snprintf(detail, sizeof(detail), "aps=%u best=%d min=%d", (unsigned) aps.size(), aps[0].rssi, this->min_rssi_);
-  this->add_("wifi_scan", aps[0].rssi >= this->min_rssi_ ? Verdict::PASS : Verdict::FAIL, detail);
-
-  // Report the strongest few so the host can apply a site-specific check
-  // (e.g. "office SSID at >= -60 dBm") without reflashing.
-  size_t shown = std::min(aps.size(), (size_t) 8);
-  for (size_t i = 0; i < shown; i++) {
-    char line[64];
-    snprintf(line, sizeof(line), "%d \"%s\"", aps[i].rssi, aps[i].ssid.c_str());
-    this->add_("wifi_ap", Verdict::INFO, line);
-  }
-}
-
-void GDOSelfTest::add_chip_info_() {
-  uint32_t flash_size = 0;
-  esp_flash_get_size(nullptr, &flash_size);
-  esp_chip_info_t chip;
-  esp_chip_info(&chip);
-  char detail[96];
-  snprintf(detail, sizeof(detail), "rev=%u cores=%u flash=%" PRIu32 "KB free_heap=%" PRIu32, chip.revision,
-           chip.cores, flash_size / 1024, esp_get_free_heap_size());
-  this->add_("chip", Verdict::INFO, detail);
-}
-
-void GDOSelfTest::add_(const std::string &name, Verdict verdict, const std::string &detail) {
-  (this->in_attempt_ ? this->attempt_results_ : this->results_).push_back({name, verdict, detail});
-  const char *v = verdict == Verdict::PASS ? "PASS" : verdict == Verdict::FAIL ? "FAIL" : "INFO";
-  ESP_LOGI(TAG, "%s: %s %s", name.c_str(), v, detail.c_str());
-}
-
-bool GDOSelfTest::passed() const {
-  if (this->state_ != State::DONE)
-    return false;
-  for (const auto &r : this->results_) {
-    if (r.verdict == Verdict::FAIL)
-      return false;
-  }
-  return true;
-}
-
-void GDOSelfTest::report_() {
-  // get_mac_address() (std::string) moved to alloc_helpers.h in ESPHome
-  // 2026.11; the buffer form is in helpers.h on both sides of that change.
-  char mac[MAC_ADDRESS_BUFFER_SIZE];
-  get_mac_address_into_buffer(mac);
-  ESP_LOGI(TAG, "KTEST BEGIN format=%d fw=%s mac=%s", REPORT_FORMAT, ESPHOME_PROJECT_VERSION, mac);
-  for (const auto &r : this->results_) {
-    const char *v = r.verdict == Verdict::PASS ? "PASS" : r.verdict == Verdict::FAIL ? "FAIL" : "INFO";
-    ESP_LOGI(TAG, "KTEST %s %s %s", r.name.c_str(), v, r.detail.c_str());
-  }
-  ESP_LOGI(TAG, "KTEST END %s", verdict_str(this->passed()));
 }
 
 }  // namespace gdo_selftest
