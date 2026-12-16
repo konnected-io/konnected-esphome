@@ -7,9 +7,24 @@ namespace secplus_gdo {
 
 const char *TAG = "gdo_cover";
 
-// How long after sending a close to wait for the opener to report motion before
-// assuming it refused the command (e.g. safety beam blocked).
-static const uint32_t CLOSE_WATCHDOG_MS = 10000;
+// How long after sending a close to wait before deciding the opener refused it (e.g. safety
+// beam blocked). A close whose CLOSING update was lost looks the same until CLOSED arrives
+// (issue #166), so wait until a door that really moved would have reported CLOSED: gdolib's
+// measured close time plus a margin for the opener to react (about 1-3s on Sec+2.0 openers),
+// and never less than CLOSE_WATCHDOG_MIN_MS. The minimum covers a close time not measured yet,
+// and one measured on a faster door: gdolib measures it once and keeps it until "Reset door
+// timings". A 12s door takes 13s from command to CLOSED.
+static const uint32_t CLOSE_WATCHDOG_MIN_MS = 15000;
+static const uint32_t CLOSE_WATCHDOG_MARGIN_MS = 5000;
+
+static uint32_t close_watchdog_ms() {
+    gdo_status_t status;
+    if (gdo_get_status(&status) != ESP_OK) {
+        return CLOSE_WATCHDOG_MIN_MS;
+    }
+    const uint32_t ms = status.close_ms + CLOSE_WATCHDOG_MARGIN_MS;
+    return ms > CLOSE_WATCHDOG_MIN_MS ? ms : CLOSE_WATCHDOG_MIN_MS;
+}
 
 void GDODoor::set_state(gdo_door_state_t state, float position) {
     if (this->state_ == state && this->position == position) {
@@ -99,7 +114,9 @@ void GDODoor::do_action_after_warning(const cover::CoverCall& call) {
             this->pre_close_end_trigger->trigger();
         }
         this->do_action(call);
-        this->set_timeout("close_watchdog", CLOSE_WATCHDOG_MS, [this]() { this->check_close_started(); });
+        const uint32_t watchdog_ms = close_watchdog_ms();
+        ESP_LOGD(TAG, "Checking that the close started in %" PRIu32 "ms", watchdog_ms);
+        this->set_timeout("close_watchdog", watchdog_ms, [this]() { this->check_close_started(); });
     });
 
     this->pre_close_active_ = true;
@@ -109,6 +126,10 @@ void GDODoor::do_action_after_warning(const cover::CoverCall& call) {
 // the close, its door state never changes, so gdolib sends no door event and nothing would
 // ever revert it -- the cover sits at "Closing" and control() then ignores both Open
 // ("already open") and Close ("already moving"). Re-sync to gdolib's actual state instead.
+//
+// A close whose CLOSING update was lost looks the same in gdolib's door state (still OPEN),
+// so this runs only once a moving door would have reported CLOSED (close_watchdog_ms()), and
+// trusts the Security+ 2.0 motor frame, which arrives separately from the door state.
 void GDODoor::check_close_started() {
     if (this->current_operation != COVER_OPERATION_CLOSING) {
         return; // a real door event already moved us off the optimistic state
@@ -117,6 +138,14 @@ void GDODoor::check_close_started() {
     gdo_status_t status;
     if (gdo_get_status(&status) != ESP_OK || status.door == GDO_DOOR_STATE_CLOSING ||
         status.door == GDO_DOOR_STATE_UNKNOWN || status.door >= GDO_DOOR_STATE_MAX) {
+        return;
+    }
+
+    // gdolib sets the motor ON from the opener's motor frame and back OFF whenever the door
+    // settles, so ON here means the motor ran after the last settled state: the close started.
+    if (status.motor == GDO_MOTOR_STATE_ON) {
+        ESP_LOGW(TAG, "Door state is %s but the motor is running; assuming the close started",
+                 gdo_door_state_to_string(status.door));
         return;
     }
 

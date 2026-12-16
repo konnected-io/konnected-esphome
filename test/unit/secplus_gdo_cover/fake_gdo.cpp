@@ -3,10 +3,14 @@
 #include "fake_gdo.h"
 
 namespace fake_gdo {
-gdo_status_t status{GDO_DOOR_STATE_UNKNOWN, -1};
+// gdolib's state at boot, before the opener has reported anything.
+static const gdo_status_t BOOT_STATUS = {
+    GDO_DOOR_STATE_UNKNOWN, GDO_MOTOR_STATE_MAX, 0, -1,
+};
+gdo_status_t status = BOOT_STATUS;
 Commands sent{};
 void reset() {
-  status = {GDO_DOOR_STATE_UNKNOWN, -1};
+  status = BOOT_STATUS;
   sent = {};
 }
 }  // namespace fake_gdo
