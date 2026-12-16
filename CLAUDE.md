@@ -84,6 +84,67 @@ external_components:
 
 Comment out the corresponding remote `external_components` reference when testing local changes.
 
+## Tests
+
+**Policy: every bug fix and every new feature comes with a test.**
+
+- **Bug fix:** the test must fail on the code before the fix and pass with it. Run it both ways
+  and say so in the PR. A test that was never seen failing doesn't prove the fix.
+- **Feature:** test the behavior it adds, plus any existing behavior it must keep. Example: #158
+  fixed dropped door-state publishes and also pinned the MQTT travel throttling the old guard
+  existed for.
+- **Not unit-testable** (UART timing, RF, a physical sensor): write the bench procedure in the PR
+  and put reusable tooling in `test/bench/`.
+- **YAML-only change:** `esphome config` + `esphome compile` of each affected top-level config.
+
+### Host-side unit tests (`test/unit/`)
+
+One directory per suite, each with a `Makefile` whose default target builds and runs it.
+CI (`.github/workflows/unit-tests.yml`) runs every `test/unit/*/` on PRs touching
+`components/` or `test/unit/`. A new suite needs no workflow change.
+
+```bash
+make -C test/unit/secplus_gdo_cover                     # run one suite
+make -C test/unit/secplus_gdo_cover COVER_DIR=/tmp/old  # run it against another copy of the code
+```
+
+How a suite works (`secplus_gdo_cover` is the model to copy):
+
+- It compiles the **real** component `.cpp` against stubs in `stubs/`. Those are minimal stand-ins
+  for `esphome/core/*.h`, `esphome/components/<x>/<x>.h` and gdolib's `gdo.h`, so it needs no
+  ESP-IDF or hardware. Stub only what the code under test uses. Keep the names and signatures the
+  real ones have, and gdolib's enum values. A real API change is caught by `esphome compile`, not
+  by the stubs.
+- Stubs record side effects for assertions. `Cover::publish_state()` appends to `published` (what
+  the API/MQTT/web clients would see). `Component::set_timeout()` stores the callback until the
+  test calls `fire_timeout(name)`. `fake_gdo.cpp` counts commands sent and serves a status the
+  test sets.
+- Build the suite once per compile-time variant that changes behavior. The cover suite builds with
+  and without `-DUSE_MQTT`, because `packages/konnected-cloud.yaml` adds `mqtt:` to every
+  app-provisioned unit.
+- Prove a bug fix red-then-green by extracting the unfixed code and pointing the suite at it:
+  `git archive <old-rev> components | tar -x -C /tmp/old` then
+  `make ... COVER_DIR=/tmp/old/components/secplus_gdo/cover BUILD=/tmp/old-build`.
+- Build locally with Apple clang (`c++`). Homebrew `g++-15` can't find the macOS SDK headers. CI
+  uses `g++` on Ubuntu. The Makefile passes `-Wno-inconsistent-missing-override` because the
+  component's `control()` lacks `override` (clang warns, gcc doesn't).
+
+### Bench tools (`test/bench/`)
+
+- `cover_watch.py <ip> [--expect open|closed]` follows the cover over the native API, as Home
+  Assistant would. It reconnects through reboots and prints a VERDICT 10s after `Synced` turns on.
+  It also counts cover updates per move: 2 per move with `mqtt:`, about 2 a second without. Run it
+  with ESPHome's Python, which has `aioesphomeapi`:
+  `"$(brew --prefix esphome)/libexec/bin/python" test/bench/cover_watch.py <ip>`.
+- To get `USE_MQTT` in a bench build without a broker, add
+  `mqtt: {broker: 127.0.0.1, discovery: false, reboot_timeout: 0s}`. `reboot_timeout: 0s` is
+  required: the default 15min reboots a unit that can't reach its broker.
+- Bench configs built off the top-level template must declare gdolib themselves
+  (`esp32: framework: components: [{name: gdolib, source: ..., ref: v1.3.0}]`). The packages
+  don't, and the build fails with `gdo.h: No such file or directory`.
+- ESPHome 2026.x logs cover publishes (`'Garage Door' >>`) at VERBOSE. Use `logger: level: VERBOSE`,
+  `initial_level: DEBUG` and `logs: {cover: VERBOSE}` to see them without the rest of VERBOSE.
+
 ## Device Web UI (`web/gdo-blaq/`)
 
 Custom frontend for the ESPHome internal web server (`web_server: version: 2`), replacing the
