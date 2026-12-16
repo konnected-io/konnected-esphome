@@ -1,0 +1,5 @@
+-std=c++17
+-DUSE_MQTT
+-I../../../components/secplus_gdo/cover
+-Istubs
+-I.
