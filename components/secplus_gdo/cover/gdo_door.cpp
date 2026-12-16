@@ -60,9 +60,12 @@ void GDODoor::set_state(gdo_door_state_t state, float position) {
         break;
     }
 
+    #ifdef USE_MQTT
+    const bool state_changed = this->state_ != state;
+    #endif
+
     // Record the new state before any early return, so the duplicate check above always
     // compares against what the opener last reported.
-    const bool state_changed = this->state_ != state;
     this->state_ = state;
 
     #ifdef USE_MQTT
