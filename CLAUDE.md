@@ -178,6 +178,16 @@ How a suite works (`secplus_gdo_cover` is the model to copy):
   It also counts cover updates per move: 2 per move with `mqtt:`, about 2 a second without. Run it
   with ESPHome's Python, which has `aioesphomeapi`:
   `"$(brew --prefix esphome)/libexec/bin/python" test/bench/cover_watch.py <ip>`.
+- `close_cycle.py <ip> [--cycles N] [--fault ...] [--expect-revert]` closes the door from the API
+  N times, as an app close (optimistic CLOSING, pre-close warning, close watchdog). It logs each
+  cover state and motor change against time since the close, and flags `FALSE-OPEN`: the cover
+  read Open during a close that ended CLOSED (issue #166). `--fault` needs gdolib built with
+  `gdolib-bench-faults.patch` (header in the patch says how). It can lose the CLOSING update,
+  lose CLOSING and the motor frame, or swallow the close so the opener "refuses" it.
+- gdolib measures `close_ms` once (CLOSING → CLOSED, only while it is 0) and keeps it until
+  "Reset door timings". A unit moved between openers can hold a stale value: 06ef94 had
+  5587ms for a door that measures 11854ms. On that Sec+2.0 opener, a close takes ~1.2s from
+  command to CLOSING, ~2.5s to motor ON, and 13.0s to CLOSED.
 - To get `USE_MQTT` in a bench build without a broker, add
   `mqtt: {broker: 127.0.0.1, discovery: false, reboot_timeout: 0s}`. `reboot_timeout: 0s` is
   required: the default 15min reboots a unit that can't reach its broker.

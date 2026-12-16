@@ -1,0 +1,69 @@
+BENCH ONLY fault injection for gdolib v1.3.0, used by close_cycle.py --fault (issue #166).
+Never ship it. It adds `volatile int gdo_bench_fault`, set at runtime:
+  0 none, 1 drop CLOSING door states, 2 drop CLOSING and the Sec+2.0 motor frame,
+  3 swallow close commands (the opener never hears them: stands in for a refused close).
+
+  git -C <gdolib checkout> archive v1.3.0 | tar -x -C /some/dir
+  patch -d /some/dir -p1 < test/bench/gdolib-bench-faults.patch
+
+Bench config: point `esp32: framework: components: - name: gdolib, path: /some/dir`, add
+`esphome: includes: [test/bench/gdolib_bench_fault.h]`, and a template select named
+"Bench fault" with options [none, drop CLOSING, drop CLOSING + motor, swallow close] whose
+on_value runs `gdo_bench_fault = (int) i;` and logs the mode. gdolib's own "BENCH:" ESP_LOGW
+lines did not reach the API log stream on ESPHome 2026.11; the cover's log lines show the effect.
+
+--- a/gdo.c
++++ b/gdo.c
+@@ -17,6 +17,12 @@
+ 
+ #include "secplus.h"
+ #include "gdo_priv.h"
++
++/* ---- BENCH ONLY (issue #166), not gdolib code: fault injection, set at runtime ----
++ * gdo_bench_fault: 0 none, 1 drop CLOSING door states, 2 drop CLOSING and the motor frame,
++ * 3 swallow close commands (the opener never hears them: a "refused" close). */
++volatile int gdo_bench_fault = 0;
++static bool g_bench_dropping = false;
+ #include <string.h>
+ 
+ #define __STDC_FORMAT_MACROS 1
+@@ -513,6 +519,10 @@
+  * @return ESP_OK on success, ESP_ERR_NO_MEM if the queue is full, ESP_FAIL if the encoding fails.
+ */
+ esp_err_t gdo_door_close(void) {
++    if (gdo_bench_fault == 3) {
++        ESP_LOGW(TAG, "BENCH: swallowing close command");
++        return ESP_OK;
++    }
+     g_status.door_target = 10000;
+ 
+     if (g_status.door == GDO_DOOR_STATE_CLOSING || g_status.door == GDO_DOOR_STATE_CLOSED) {
+@@ -1625,6 +1635,10 @@
+     } else if (cmd == GDO_CMD_LIGHT) {
+         handle_light_action((gdo_light_action_t)nibble);
+     } else if (cmd == GDO_CMD_MOTOR_ON) {
++        if (gdo_bench_fault == 2 && (g_bench_dropping || g_status.door == GDO_DOOR_STATE_OPEN)) {
++            ESP_LOGW(TAG, "BENCH: dropping motor-on frame");
++            return true;
++        }
+         update_motor_state(GDO_MOTOR_STATE_ON);
+     } else if (cmd == GDO_CMD_DOOR_ACTION) {
+         update_button_state((gdo_button_state_t)((byte1 & 1) == 1) ?
+@@ -2047,6 +2061,17 @@
+ /******************************* STATUS FUNCTIONS ************************************/
+ 
+ static void update_door_state(const gdo_door_state_t door_state) {
++    if ((gdo_bench_fault == 1 || gdo_bench_fault == 2) && door_state == GDO_DOOR_STATE_CLOSING &&
++        (g_status.door == GDO_DOOR_STATE_OPEN || g_bench_dropping)) {
++        if (!g_bench_dropping) {
++            ESP_LOGW(TAG, "BENCH: dropping CLOSING (door state stays %s)", gdo_door_state_to_string(g_status.door));
++        }
++        g_bench_dropping = true;
++        return;
++    }
++    if (door_state != GDO_DOOR_STATE_CLOSING) {
++        g_bench_dropping = false;
++    }
+     static int64_t start_opening;
+     static int64_t start_closing;
+ 
