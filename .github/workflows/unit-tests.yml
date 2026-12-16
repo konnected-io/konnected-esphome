@@ -1,0 +1,25 @@
+name: Unit tests
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - components/secplus_gdo/cover/**
+      - test/unit/**
+      - .github/workflows/unit-tests.yml
+  pull_request:
+    paths:
+      - components/secplus_gdo/cover/**
+      - test/unit/**
+      - .github/workflows/unit-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  secplus-gdo-cover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cover publish tests (with and without USE_MQTT)
+        run: make -C test/unit/secplus_gdo_cover CXX=g++
