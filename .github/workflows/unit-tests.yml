@@ -1,15 +1,17 @@
 name: Unit tests
 
+# Runs every host-side suite under test/unit/ (one directory, one Makefile each).
+# A new suite is picked up without touching this file.
 on:
   push:
     branches: [master]
     paths:
-      - components/secplus_gdo/cover/**
+      - components/**
       - test/unit/**
       - .github/workflows/unit-tests.yml
   pull_request:
     paths:
-      - components/secplus_gdo/cover/**
+      - components/**
       - test/unit/**
       - .github/workflows/unit-tests.yml
 
@@ -17,9 +19,16 @@ permissions:
   contents: read
 
 jobs:
-  secplus-gdo-cover:
+  host-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Cover publish tests (with and without USE_MQTT)
-        run: make -C test/unit/secplus_gdo_cover CXX=g++
+      - name: Run test/unit suites
+        run: |
+          status=0
+          for suite in test/unit/*/; do
+            echo "::group::$suite"
+            make -C "$suite" CXX=g++ || { status=1; echo "::error::$suite failed"; }
+            echo "::endgroup::"
+          done
+          exit $status

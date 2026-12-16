@@ -507,6 +507,23 @@ packages:
   # ... etc.
 ```
 
+### Tests
+
+Host-side unit tests for the C++ components live in `test/unit/`, one directory per suite. They build with the C++ compiler on your machine, with no ESP32 toolchain or hardware: each suite compiles the real component source against small stand-ins for the ESPHome and gdolib headers (`stubs/`), then drives it the way the firmware would.
+
+```bash
+make -C test/unit/secplus_gdo_cover            # one suite
+for s in test/unit/*/; do make -C "$s"; done   # all of them
+```
+
+A suite builds its tests once per firmware variant that matters. The `secplus_gdo` cover suite, for example, runs with and without `USE_MQTT`, because cloud builds include an `mqtt:` component and that changes what the cover publishes. CI runs every suite on pull requests that touch `components/` or `test/unit/`.
+
+`test/bench/` holds tools for checking behavior on real hardware. `cover_watch.py` follows a GDO's cover over the native API, the way Home Assistant sees it. Run it with ESPHome's Python, which includes `aioesphomeapi`:
+
+```bash
+python test/bench/cover_watch.py <device-ip> --expect closed
+```
+
 ### secrets.yaml
 
 Configs that reference secrets (such as the local alarm PIN code) require a `secrets.yaml` file in your working directory:
@@ -528,6 +545,15 @@ Contributions are welcome. The repository structure follows ESPHome conventions:
 - **`examples/`** contains real-world customization configurations.
 
 When proposing new packages or component changes, open a pull request with a description of the use case and any hardware requirements.
+
+**Every bug fix and new feature needs a test.**
+
+- **Bug fix:** add a test that fails on the code before the fix and passes with it. Run it both ways and say so in the PR.
+- **New feature:** add tests for the behavior it adds, and for any existing behavior it must not break.
+- **Can't be unit-tested** (bus timing, RF, a sensor reading): describe a bench procedure in the PR that shows the bug and the fix on hardware. Put any tooling it needs in `test/bench/`.
+- **YAML-only change:** `esphome config` and `esphome compile` every top-level config it touches.
+
+See [Tests](#tests) for how to run and add them.
 
 **Licenses:** YAML configs and packages are MIT licensed. The `secplus_gdo` component is GPLv3 licensed.
 
