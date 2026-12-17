@@ -37,6 +37,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # update: true builds a release image with a Home Assistant "Firmware" update entity
+        # (packages/firmware-update.yaml) that polls the model's own manifest at
+        # https://install.konnected.io/manifests/ota/<slug>.json (<slug>-dev.json on dev).
+        # ESP8266 models are left out: ESPHome can't verify TLS certificates there.
         include:
           - id: alarm-panel-esp8266
             name: Alarm Panel (ESP8266)
@@ -46,22 +50,27 @@ jobs:
             name: Alarm Panel Pro v1.x (WiFi)
             config: alarm-panel-pro-esp32-wifi.yaml
             slug: alarm-panel-pro-v1-wifi
+            update: true
           - id: alarm-panel-pro-ethernet
             name: Alarm Panel Pro v1.x (Ethernet / LAN8720)
             config: alarm-panel-pro-esp32-ethernet.yaml
             slug: alarm-panel-pro-v1-ethernet
+            update: true
           - id: alarm-panel-pro-v18-ethernet
             name: Alarm Panel Pro v1.8 (Ethernet / RTL8201)
             config: alarm-panel-pro-v1.8-ethernet.yaml
             slug: alarm-panel-pro-v1.8-ethernet
+            update: true
           - id: alarm-panel-3e
             name: Alarm Panel 3e (Ethernet)
             config: alarm-panel-3e.yaml
             slug: alarm-panel-3e
+            update: true
           - id: alarm-panel-3w
             name: Alarm Panel 3w (WiFi)
             config: alarm-panel-3w.yaml
             slug: alarm-panel-3w
+            update: true
           - id: garage-door-gdov1-s
             name: Garage Door GDOv1-S
             config: garage-door-GDOv1-S.yaml
@@ -70,10 +79,12 @@ jobs:
             name: Garage Door GDOv2-S
             config: garage-door-GDOv2-S.yaml
             slug: garage-door-GDOv2-S
+            update: true
           - id: garage-door-gdov2-q
             name: Garage Door GDOv2-Q (blaQ)
             config: garage-door-GDOv2-Q.yaml
             slug: garage-door-GDOv2-Q
+            update: true
           # Factory/RMA hardware self-tests, flashed and then replaced by
           # cli-flash-tool. Never listed in an ESP Web Tools manifest. The slugs
           # deliberately don't start with "garage-door-GDOv2-*", so tools that
@@ -109,7 +120,26 @@ jobs:
             exit 1
           fi
 
-          esphome compile "${{ matrix.config }}"
+          config="${{ matrix.config }}"
+          if [ "${{ matrix.update }}" = true ]; then
+            channel=''
+            if [ "$GITHUB_REF_NAME" = dev ]; then channel='-dev'; fi
+            ota_manifest="ota/${{ matrix.slug }}${channel}.json"
+            # Wrap the config instead of adding packages/firmware-update.yaml to it: Device
+            # Builder adopts the top-level config as a package, and an adopted (customized)
+            # device must not offer to replace itself with stock firmware.
+            config="ci-release-${{ matrix.config }}"
+            cat > "$config" <<EOF
+          substitutions:
+            update_manifest_url: https://install.konnected.io/manifests/${ota_manifest}
+          packages:
+            release: !include ${{ matrix.config }}
+            firmware_update: !include packages/firmware-update.yaml
+          EOF
+            cat "$config"
+          fi
+
+          esphome compile "$config"
 
           # esp8266 (PlatformIO) writes to .pioenvs/<name>, esp32 (esp-idf) to build/
           factory=$(find .esphome/build -name firmware.factory.bin -print -quit)
@@ -124,6 +154,21 @@ jobs:
           # re-derive them from the config files.
           printf '%s' "$fname"   > "dist/meta/${{ matrix.id }}.fname"
           printf '%s' "$version" > "dist/meta/${{ matrix.id }}.version"
+
+          if [ "${{ matrix.update }}" = true ]; then
+            # The update entity picks the manifest build whose chipFamily equals the
+            # ESPHOME_VARIANT it was compiled with, so take it from the build itself.
+            variant=$(find .esphome/build -path '*/src/esphome/core/defines.h' \
+              -exec sed -n 's/^#define ESPHOME_VARIANT "\(.*\)"$/\1/p' {} + | sort -u)
+            if [ -z "$variant" ] || [ "$(printf '%s\n' "$variant" | wc -l)" -ne 1 ]; then
+              echo "::error::expected one ESPHOME_VARIANT in .esphome/build, got: ${variant:-none}"
+              exit 1
+            fi
+            printf '%s' "$ota_manifest"     > "dist/meta/${{ matrix.id }}.ota_manifest"
+            printf '%s' "$variant"          > "dist/meta/${{ matrix.id }}.chip"
+            printf '%s' "${{ matrix.name }}" > "dist/meta/${{ matrix.id }}.title"
+            md5sum "dist/assets/${fname%.bin}.ota.bin" | cut -d' ' -f1 > "dist/meta/${{ matrix.id }}.ota_md5"
+          fi
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
@@ -170,9 +215,12 @@ jobs:
 
       - name: Build ESP Web Tools manifests
         if: env.IS_RELEASE == 'true' || env.IS_DEV == 'true'
+        env:
+          RELEASE_HTML_URL: ${{ github.event.release.html_url }}
+          RELEASE_NAME: ${{ github.event.release.name }}
         run: |
           set -euo pipefail
-          mkdir -p install-konnected/manifests
+          mkdir -p install-konnected/manifests/ota
 
           base="https://${FIRMWARE_BUCKET}.s3.${FIRMWARE_REGION}.amazonaws.com/builds/esphome/${GITHUB_REF_NAME}"
           uri() { echo "${base}/$(cat "dist/meta/$1.fname")"; }
@@ -231,6 +279,29 @@ jobs:
             ESP32_S3_IMAGE_URI="$(uri garage-door-gdov2-q)" \
               ruby ./scripts/update-espwebtools-manifests.rb
           fi
+
+          # One manifest per model for its firmware update entity (packages/firmware-update.yaml).
+          # These URLs are compiled into devices in the field, so never rename them. The device
+          # offers an update whenever `version` differs from its own project_version.
+          if [ "$IS_RELEASE" = 'true' ]; then
+            export RELEASE_URL="$RELEASE_HTML_URL" RELEASE_SUMMARY="$RELEASE_NAME"
+          else
+            export RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          fi
+          for m in dist/meta/*.ota_manifest; do
+            [ -e "$m" ] || continue
+            id=$(basename "$m" .ota_manifest)
+            fname=$(cat "dist/meta/${id}.fname")
+            family=$(cat "dist/meta/${id}.chip")
+            prefix=${family//-/_}
+            env MANIFEST_NAME="Konnected $(cat "dist/meta/${id}.title")" \
+                MANIFEST_FNAME="$(cat "$m")" \
+                MANIFEST_VERSION="$(ver "$id")" \
+                "${prefix}_IMAGE_URI=${base}/${fname}" \
+                "${prefix}_OTA_URI=${base}/${fname%.bin}.ota.bin" \
+                "${prefix}_OTA_MD5=$(cat "dist/meta/${id}.ota_md5")" \
+              ruby ./scripts/update-espwebtools-manifests.rb
+          done
 
       - name: Deploy manifests
         if: env.IS_RELEASE == 'true' || env.IS_DEV == 'true'

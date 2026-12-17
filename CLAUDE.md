@@ -90,6 +90,26 @@ Tools manifest.
 - The LEDs and buzzer can't check themselves: after the tests it loops blue LED → white
   warning LEDs → beep for the operator to confirm.
 
+## Firmware Update Entity (issue #156)
+
+Release images of every ESP32 model (matrix entries with `update: true` in
+`.github/workflows/build.yml`) carry a Home Assistant "Firmware" update entity from
+`packages/firmware-update.yaml`. CI compiles them through a generated wrapper
+(`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
+never include it, because Device Builder adopts them as packages, and an adopted device must not
+offer to replace itself with stock firmware.
+
+- Each model polls `https://install.konnected.io/manifests/ota/<slug>.json` (`<slug>-dev.json`
+  from `dev`). These are separate from the installer manifests: the White and Wi-Fi alarm-panel
+  installer manifests combine two models under one `"a / b"` version, which a device would never
+  match. The URLs are compiled into devices in the field, so never rename them.
+- The device offers an update whenever the manifest `version` differs from its `project_version`,
+  so bump `project_version` for any change to a model's release image. It picks the build whose
+  `chipFamily` equals its compiled `ESPHOME_VARIANT`, and CI reads the variant from the build.
+- ESP8266 models are left out: ESPHome can't verify TLS certificates there.
+- `scripts/update-espwebtools-manifests.rb` writes both kinds. `test/unit/espwebtools_manifest/`
+  pins the `ota` block and that the installer manifests stay byte-identical.
+
 ### Component Pattern
 Each component subfolder follows ESPHome's component structure:
 - `__init__.py` - Python code for YAML schema validation and C++ code generation
@@ -184,6 +204,10 @@ How a suite works (`secplus_gdo_cover` is the model to copy):
   read Open during a close that ended CLOSED (issue #166). `--fault` needs gdolib built with
   `gdolib-bench-faults.patch` (header in the patch says how). It can lose the CLOSING update,
   lose CLOSING and the motor frame, or swallow the close so the opener "refuses" it.
+- `update_watch.py <ip> [--install]` follows the firmware update entity over the native API,
+  presses Install when an update is offered, follows the download through the reboot, and prints
+  a VERDICT. For an install with no release, serve a manifest the script wrote (`ota.path` → a local
+  `.ota.bin`) with `python3 -m http.server`, and build with `update_manifest_url` pointing at it.
 - gdolib measures `close_ms` once (CLOSING → CLOSED, only while it is 0) and keeps it until
   "Reset door timings". A unit moved between openers can hold a stale value: 06ef94 had
   5587ms for a door that measures 11854ms. On that Sec+2.0 opener, a close takes ~1.2s from
