@@ -252,13 +252,13 @@ jobs:
             MANIFEST_NAME='Konnected Alarm Panel 3e (Ethernet)' \
             MANIFEST_FNAME='esphome-alarm-panel-3e.json' \
             MANIFEST_VERSION="$(ver alarm-panel-3e)" \
-            ESP32_IMAGE_URI="$(uri alarm-panel-3e)" \
+            ESP32_S3_IMAGE_URI="$(uri alarm-panel-3e)" \
               ruby ./scripts/update-espwebtools-manifests.rb
 
             MANIFEST_NAME='Konnected Alarm Panel 3w (WiFi)' \
             MANIFEST_FNAME='esphome-alarm-panel-3w.json' \
             MANIFEST_VERSION="$(ver alarm-panel-3w)" \
-            ESP32_IMAGE_URI="$(uri alarm-panel-3w)" \
+            ESP32_S3_IMAGE_URI="$(uri alarm-panel-3w)" \
               ruby ./scripts/update-espwebtools-manifests.rb
 
             MANIFEST_NAME='Konnected GDO White (GDOv1-S / GDOv2-S) for ESPHome' \
