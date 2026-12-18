@@ -92,8 +92,8 @@ Tools manifest.
 
 ## Firmware Update Entity (issue #156)
 
-Two flags per matrix entry in `.github/workflows/build.yml`. `ota_manifest: true` (every ESP32
-model) publishes the model's OTA manifest. `update: true` also puts a Home Assistant "Firmware"
+Every stock build in `.github/workflows/build.yml` publishes an OTA manifest for its model (the
+`selftest-*` slugs don't). A matrix entry with `update: true` also puts a Home Assistant "Firmware"
 update entity from `packages/firmware-update.yaml` in the release image. **`update` is `false` for
 every model for now**: on the bench, installs from S3 stalled after a few KB, and a failed check
 blinks the status LED as an error until a later check succeeds. With `update: true`, CI compiles
@@ -108,7 +108,8 @@ offer to replace itself with stock firmware.
 - The device offers an update whenever the manifest `version` differs from its `project_version`,
   so bump `project_version` for any change to a model's release image. It picks the build whose
   `chipFamily` equals its compiled `ESPHOME_VARIANT`, and CI reads the variant from the build.
-- ESP8266 models are left out: ESPHome can't verify TLS certificates there.
+- ESP8266 models get a manifest but must never set `update: true`: ESPHome can't verify TLS
+  certificates there.
 - `scripts/update-espwebtools-manifests.rb` writes both kinds. `test/unit/espwebtools_manifest/`
   pins the `ota` block and that the installer manifests stay byte-identical.
 
