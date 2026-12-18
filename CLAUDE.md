@@ -93,11 +93,9 @@ Tools manifest.
 ## Firmware Update Entity (issue #156)
 
 Two flags per matrix entry in `.github/workflows/build.yml`. `ota_manifest: true` (every ESP32
-model) publishes the model's OTA manifest. `update: true` also puts a Home Assistant "Firmware"
-update entity from `packages/firmware-update.yaml` in the release image. **`update` is `false` for
-every model for now**: on the bench, installs from S3 stalled after a few KB, and a failed check
-blinks the status LED as an error until a later check succeeds. With `update: true`, CI compiles
-through a generated wrapper (`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
+model) publishes the model's OTA manifest. `update: true` (also every ESP32 model) puts a Home
+Assistant "Firmware" update entity from `packages/firmware-update.yaml` in the release image. With
+it, CI compiles through a generated wrapper (`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
 never include it, because Device Builder adopts them as packages, and an adopted device must not
 offer to replace itself with stock firmware.
 

@@ -41,7 +41,7 @@ jobs:
         # https://install.konnected.io/manifests/ota/<slug>.json (<slug>-dev.json on dev).
         # update: true also builds the release image with a Home Assistant "Firmware" update
         # entity (packages/firmware-update.yaml) that polls that manifest. It needs
-        # ota_manifest: true, and is off for every model until issue #156's rollout.
+        # ota_manifest: true.
         # ESP8266 models have neither: ESPHome can't verify TLS certificates there.
         include:
           - id: alarm-panel-esp8266
@@ -53,31 +53,31 @@ jobs:
             config: alarm-panel-pro-esp32-wifi.yaml
             slug: alarm-panel-pro-v1-wifi
             ota_manifest: true
-            update: false
+            update: true
           - id: alarm-panel-pro-ethernet
             name: Alarm Panel Pro v1.x (Ethernet / LAN8720)
             config: alarm-panel-pro-esp32-ethernet.yaml
             slug: alarm-panel-pro-v1-ethernet
             ota_manifest: true
-            update: false
+            update: true
           - id: alarm-panel-pro-v18-ethernet
             name: Alarm Panel Pro v1.8 (Ethernet / RTL8201)
             config: alarm-panel-pro-v1.8-ethernet.yaml
             slug: alarm-panel-pro-v1.8-ethernet
             ota_manifest: true
-            update: false
+            update: true
           - id: alarm-panel-3e
             name: Alarm Panel 3e (Ethernet)
             config: alarm-panel-3e.yaml
             slug: alarm-panel-3e
             ota_manifest: true
-            update: false
+            update: true
           - id: alarm-panel-3w
             name: Alarm Panel 3w (WiFi)
             config: alarm-panel-3w.yaml
             slug: alarm-panel-3w
             ota_manifest: true
-            update: false
+            update: true
           - id: garage-door-gdov1-s
             name: Garage Door GDOv1-S
             config: garage-door-GDOv1-S.yaml
@@ -87,13 +87,13 @@ jobs:
             config: garage-door-GDOv2-S.yaml
             slug: garage-door-GDOv2-S
             ota_manifest: true
-            update: false
+            update: true
           - id: garage-door-gdov2-q
             name: Garage Door GDOv2-Q (blaQ)
             config: garage-door-GDOv2-Q.yaml
             slug: garage-door-GDOv2-Q
             ota_manifest: true
-            update: false
+            update: true
           # Factory/RMA hardware self-tests, flashed and then replaced by
           # cli-flash-tool. Never listed in an ESP Web Tools manifest. The slugs
           # deliberately don't start with "garage-door-GDOv2-*", so tools that

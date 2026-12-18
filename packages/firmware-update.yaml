@@ -11,8 +11,7 @@
 # field: never rename them.
 #
 # CI adds this package to the release images of `update: true` models only (see
-# .github/workflows/build.yml). No model has it on yet: the manifests are published first, and the
-# entity rolls out separately (issue #156). The top-level configs deliberately don't include it: ESPHome
+# .github/workflows/build.yml). The top-level configs deliberately don't include it: ESPHome
 # Device Builder adopts those as packages, and an adopted device would offer to replace itself
 # with stock firmware, dropping its YAML Wi-Fi credentials and API encryption key.
 #
