@@ -92,10 +92,11 @@ Tools manifest.
 
 ## Firmware Update Entity (issue #156)
 
-Two flags per matrix entry in `.github/workflows/build.yml`. `ota_manifest: true` (every ESP32
-model) publishes the model's OTA manifest. `update: true` (also every ESP32 model) puts a Home
-Assistant "Firmware" update entity from `packages/firmware-update.yaml` in the release image. With
-it, CI compiles through a generated wrapper (`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
+Every stock build in `.github/workflows/build.yml` publishes an OTA manifest for its model (the
+`selftest-*` slugs don't). A matrix entry with `update: true` (every ESP32 model) also puts a Home
+Assistant "Firmware" update entity from `packages/firmware-update.yaml` in the release image. CI
+compiles those
+through a generated wrapper (`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
 never include it, because Device Builder adopts them as packages, and an adopted device must not
 offer to replace itself with stock firmware.
 
@@ -106,7 +107,8 @@ offer to replace itself with stock firmware.
 - The device offers an update whenever the manifest `version` differs from its `project_version`,
   so bump `project_version` for any change to a model's release image. It picks the build whose
   `chipFamily` equals its compiled `ESPHOME_VARIANT`, and CI reads the variant from the build.
-- ESP8266 models are left out: ESPHome can't verify TLS certificates there.
+- ESP8266 models get a manifest but must never set `update: true`: ESPHome can't verify TLS
+  certificates there.
 - `scripts/update-espwebtools-manifests.rb` writes both kinds. `test/unit/espwebtools_manifest/`
   pins the `ota` block and that the installer manifests stay byte-identical.
 
