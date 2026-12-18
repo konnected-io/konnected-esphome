@@ -390,7 +390,7 @@ Also add the `gdolib` dependency to your `esphome:` block:
 esphome:
   platformio_options:
     lib_deps:
-      - https://github.com/konnected-io/gdolib#v1.3.0
+      - https://github.com/konnected-io/gdolib#v1.4.0
 ```
 
 ### Core Configuration

@@ -121,7 +121,7 @@ The secplus_gdo component requires:
 esphome:
   platformio_options:
     lib_deps:
-      - https://github.com/konnected-io/gdolib#v1.3.0
+      - https://github.com/konnected-io/gdolib#v1.4.0
 ```
 
 ## Key Substitution Variables
@@ -216,7 +216,7 @@ How a suite works (`secplus_gdo_cover` is the model to copy):
   `mqtt: {broker: 127.0.0.1, discovery: false, reboot_timeout: 0s}`. `reboot_timeout: 0s` is
   required: the default 15min reboots a unit that can't reach its broker.
 - Bench configs built off the top-level template must declare gdolib themselves
-  (`esp32: framework: components: [{name: gdolib, source: ..., ref: v1.3.0}]`). The packages
+  (`esp32: framework: components: [{name: gdolib, source: ..., ref: v1.4.0}]`). The packages
   don't, and the build fails with `gdo.h: No such file or directory`.
 - ESPHome 2026.x logs cover publishes (`'Garage Door' >>`) at VERBOSE. Use `logger: level: VERBOSE`,
   `initial_level: DEBUG` and `logs: {cover: VERBOSE}` to see them without the rest of VERBOSE.
