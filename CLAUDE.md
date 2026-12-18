@@ -93,10 +93,9 @@ Tools manifest.
 ## Firmware Update Entity (issue #156)
 
 Every stock build in `.github/workflows/build.yml` publishes an OTA manifest for its model (the
-`selftest-*` slugs don't). A matrix entry with `update: true` also puts a Home Assistant "Firmware"
-update entity from `packages/firmware-update.yaml` in the release image. **`update` is `false` for
-every model for now**: on the bench, installs from S3 stalled after a few KB, and a failed check
-blinks the status LED as an error until a later check succeeds. With `update: true`, CI compiles
+`selftest-*` slugs don't). A matrix entry with `update: true` (every ESP32 model) also puts a Home
+Assistant "Firmware" update entity from `packages/firmware-update.yaml` in the release image. CI
+compiles those
 through a generated wrapper (`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
 never include it, because Device Builder adopts them as packages, and an adopted device must not
 offer to replace itself with stock firmware.
