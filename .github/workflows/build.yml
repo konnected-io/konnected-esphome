@@ -37,10 +37,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # update: true builds a release image with a Home Assistant "Firmware" update entity
-        # (packages/firmware-update.yaml) that polls the model's own manifest at
+        # ota_manifest: true publishes the model's own OTA manifest at
         # https://install.konnected.io/manifests/ota/<slug>.json (<slug>-dev.json on dev).
-        # ESP8266 models are left out: ESPHome can't verify TLS certificates there.
+        # update: true also builds the release image with a Home Assistant "Firmware" update
+        # entity (packages/firmware-update.yaml) that polls that manifest. It needs
+        # ota_manifest: true, and is off for every model until issue #156's rollout.
+        # ESP8266 models have neither: ESPHome can't verify TLS certificates there.
         include:
           - id: alarm-panel-esp8266
             name: Alarm Panel (ESP8266)
@@ -50,27 +52,32 @@ jobs:
             name: Alarm Panel Pro v1.x (WiFi)
             config: alarm-panel-pro-esp32-wifi.yaml
             slug: alarm-panel-pro-v1-wifi
-            update: true
+            ota_manifest: true
+            update: false
           - id: alarm-panel-pro-ethernet
             name: Alarm Panel Pro v1.x (Ethernet / LAN8720)
             config: alarm-panel-pro-esp32-ethernet.yaml
             slug: alarm-panel-pro-v1-ethernet
-            update: true
+            ota_manifest: true
+            update: false
           - id: alarm-panel-pro-v18-ethernet
             name: Alarm Panel Pro v1.8 (Ethernet / RTL8201)
             config: alarm-panel-pro-v1.8-ethernet.yaml
             slug: alarm-panel-pro-v1.8-ethernet
-            update: true
+            ota_manifest: true
+            update: false
           - id: alarm-panel-3e
             name: Alarm Panel 3e (Ethernet)
             config: alarm-panel-3e.yaml
             slug: alarm-panel-3e
-            update: true
+            ota_manifest: true
+            update: false
           - id: alarm-panel-3w
             name: Alarm Panel 3w (WiFi)
             config: alarm-panel-3w.yaml
             slug: alarm-panel-3w
-            update: true
+            ota_manifest: true
+            update: false
           - id: garage-door-gdov1-s
             name: Garage Door GDOv1-S
             config: garage-door-GDOv1-S.yaml
@@ -79,12 +86,14 @@ jobs:
             name: Garage Door GDOv2-S
             config: garage-door-GDOv2-S.yaml
             slug: garage-door-GDOv2-S
-            update: true
+            ota_manifest: true
+            update: false
           - id: garage-door-gdov2-q
             name: Garage Door GDOv2-Q (blaQ)
             config: garage-door-GDOv2-Q.yaml
             slug: garage-door-GDOv2-Q
-            update: true
+            ota_manifest: true
+            update: false
           # Factory/RMA hardware self-tests, flashed and then replaced by
           # cli-flash-tool. Never listed in an ESP Web Tools manifest. The slugs
           # deliberately don't start with "garage-door-GDOv2-*", so tools that
@@ -120,11 +129,16 @@ jobs:
             exit 1
           fi
 
+          channel=''
+          if [ "$GITHUB_REF_NAME" = dev ]; then channel='-dev'; fi
+          ota_manifest="ota/${{ matrix.slug }}${channel}.json"
+
           config="${{ matrix.config }}"
           if [ "${{ matrix.update }}" = true ]; then
-            channel=''
-            if [ "$GITHUB_REF_NAME" = dev ]; then channel='-dev'; fi
-            ota_manifest="ota/${{ matrix.slug }}${channel}.json"
+            if [ "${{ matrix.ota_manifest }}" != true ]; then
+              echo "::error::${{ matrix.id }}: update: true needs ota_manifest: true, or the entity polls a manifest nobody publishes"
+              exit 1
+            fi
             # Wrap the config instead of adding packages/firmware-update.yaml to it: Device
             # Builder adopts the top-level config as a package, and an adopted (customized)
             # device must not offer to replace itself with stock firmware.
@@ -155,7 +169,7 @@ jobs:
           printf '%s' "$fname"   > "dist/meta/${{ matrix.id }}.fname"
           printf '%s' "$version" > "dist/meta/${{ matrix.id }}.version"
 
-          if [ "${{ matrix.update }}" = true ]; then
+          if [ "${{ matrix.ota_manifest }}" = true ]; then
             # The update entity picks the manifest build whose chipFamily equals the
             # ESPHOME_VARIANT it was compiled with, so take it from the build itself.
             variant=$(find .esphome/build -path '*/src/esphome/core/defines.h' \

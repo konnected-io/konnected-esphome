@@ -92,14 +92,16 @@ Tools manifest.
 
 ## Firmware Update Entity (issue #156)
 
-Release images of every ESP32 model (matrix entries with `update: true` in
-`.github/workflows/build.yml`) carry a Home Assistant "Firmware" update entity from
-`packages/firmware-update.yaml`. CI compiles them through a generated wrapper
-(`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
+Two flags per matrix entry in `.github/workflows/build.yml`. `ota_manifest: true` (every ESP32
+model) publishes the model's OTA manifest. `update: true` also puts a Home Assistant "Firmware"
+update entity from `packages/firmware-update.yaml` in the release image. **`update` is `false` for
+every model for now**: on the bench, installs from S3 stalled after a few KB, and a failed check
+blinks the status LED as an error until a later check succeeds. With `update: true`, CI compiles
+through a generated wrapper (`ci-release-<config>.yaml`: the top-level config plus that package). The top-level configs
 never include it, because Device Builder adopts them as packages, and an adopted device must not
 offer to replace itself with stock firmware.
 
-- Each model polls `https://install.konnected.io/manifests/ota/<slug>.json` (`<slug>-dev.json`
+- Each entity polls `https://install.konnected.io/manifests/ota/<slug>.json` (`<slug>-dev.json`
   from `dev`). These are separate from the installer manifests: the White and Wi-Fi alarm-panel
   installer manifests combine two models under one `"a / b"` version, which a device would never
   match. The URLs are compiled into devices in the field, so never rename them.
