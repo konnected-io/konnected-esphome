@@ -1,18 +1,21 @@
 name: Unit tests
 
 # Runs every host-side suite under test/unit/ (one directory, one Makefile each).
-# A new suite is picked up without touching this file.
+# A new suite is picked up without touching this file (add to `paths` if it tests code outside
+# components/).
 on:
   push:
     branches: [master]
     paths:
       - components/**
       - test/unit/**
+      - scripts/update-espwebtools-manifests.rb
       - .github/workflows/unit-tests.yml
   pull_request:
     paths:
       - components/**
       - test/unit/**
+      - scripts/update-espwebtools-manifests.rb
       - .github/workflows/unit-tests.yml
 
 permissions:

@@ -1,0 +1,36 @@
+####
+# FIRMWARE UPDATE ENTITY (issue #156)
+# Exposes a "Firmware" update entity that checks Konnected's release manifest and installs the
+# prebuilt, tested release image over HTTPS. Home Assistant lists it under Settings > Updates;
+# nothing installs until someone presses Install (or turns on auto-update for the entity).
+#
+# Each model polls its own manifest, https://install.konnected.io/manifests/ota/<slug>.json
+# (<slug>-dev.json for dev builds), which CI writes on every release in ESP Web Tools format with an
+# `ota` block (image URL + MD5) per build. The device offers an update whenever the manifest's
+# `version` differs from its own `project_version`. Those URLs are compiled into devices in the
+# field: never rename them.
+#
+# CI adds this package to the release images of `update: true` models only (see
+# .github/workflows/build.yml). No model has it on yet: the manifests are published first, and the
+# entity rolls out separately (issue #156). The top-level configs deliberately don't include it: ESPHome
+# Device Builder adopts those as packages, and an adopted device would offer to replace itself
+# with stock firmware, dropping its YAML Wi-Fi credentials and API encryption key.
+#
+# ESP32 only: ESPHome can't verify TLS certificates on ESP8266, and an unverified manifest could
+# point a device at any firmware.
+#
+# Requires substitution: update_manifest_url
+http_request:
+  verify_ssl: true
+
+ota:
+  - platform: http_request
+    id: konnected_ota_http
+
+update:
+  - platform: http_request
+    id: firmware_update
+    name: Firmware
+    device_class: firmware
+    source: ${update_manifest_url}
+    update_interval: 6h

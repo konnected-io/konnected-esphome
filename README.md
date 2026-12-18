@@ -305,6 +305,7 @@ This is the recommended way to customize zones. A complete real-world example is
 | `core-esp32.yaml` | Required base for all ESP32 devices: device identity, OTA updates, uptime sensor, restart button. |
 | `core-esp32-s3.yaml` | Same as above, for ESP32-S3. |
 | `core-esp8266.yaml` | Same as above, for ESP8266. |
+| `firmware-update.yaml` | "Firmware" update entity that installs Konnected's prebuilt release firmware from Home Assistant. Not in the release images yet. CI can add it to them per model; the top-level configs leave it out, so a device adopted into ESPHome Device Builder never offers to replace your config with stock firmware. |
 
 #### Connectivity
 
@@ -389,7 +390,7 @@ Also add the `gdolib` dependency to your `esphome:` block:
 esphome:
   platformio_options:
     lib_deps:
-      - https://github.com/konnected-io/gdolib#v1.3.0
+      - https://github.com/konnected-io/gdolib#v1.4.0
 ```
 
 ### Core Configuration
