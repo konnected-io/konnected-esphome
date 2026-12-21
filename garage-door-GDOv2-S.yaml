@@ -222,7 +222,4 @@ logger:
 # more: https://esphome.io/components/api.html
 api:
 
-esp32_improv:
-  authorizer: none
-
 web_server:

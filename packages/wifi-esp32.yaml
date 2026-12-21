@@ -1,3 +1,6 @@
+esphome:
+  min_version: '2026.10.0' # improv_ble: (renamed from esp32_improv:) needs 2026.10.0
+
 wifi:
   # Enable fallback hotspot (captive portal) in case wifi connection fails
   ap:
@@ -5,7 +8,7 @@ wifi:
 improv_serial:
 captive_portal:
 
-esp32_improv:
+improv_ble:
   authorizer: none
 
 sensor:
